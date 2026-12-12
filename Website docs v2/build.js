@@ -206,11 +206,11 @@ const pages = fs.existsSync(PAGES_DIR)
 function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; }
 }
-function reviewsHtml() {
+function reviewsHtml(limit = 6, maxLen = 420, compact = false) {
   const g = readJson(path.join(ROOT, 'content', 'reviews-google.json'));
   const manual = readJson(path.join(ROOT, 'content', 'reviews.json'));
   const fromGoogle = g && g.reviews && g.reviews.length;
-  const list = (fromGoogle ? g.reviews : (manual && manual.reviews) || []).slice(0, 6);
+  const list = (fromGoogle ? g.reviews : (manual && manual.reviews) || []).slice(0, limit);
   const stars = n => '&#9733;'.repeat(Math.round(n || 5)) + '&#9734;'.repeat(5 - Math.round(n || 5));
   const summary = fromGoogle && g.rating
     ? `<p class="rv-summary"><span class="rv-stars">${stars(g.rating)}</span> <strong>${Number(g.rating).toFixed(1)}</strong> from ${g.count} Google review${g.count === 1 ? '' : 's'}</p>`
@@ -218,7 +218,7 @@ function reviewsHtml() {
   const cards = list.map(r => `
       <figure class="rv-card">
         <div class="rv-stars">${stars(r.rating)}</div>
-        <blockquote>${esc(r.text.length > 420 ? r.text.slice(0, 417).trim() + '…' : r.text)}</blockquote>
+        <blockquote>${esc(r.text.length > maxLen ? r.text.slice(0, maxLen - 3).trim() + '…' : r.text)}</blockquote>
         <figcaption>${esc(r.name)}${r.when ? ` &middot; ${esc(r.when)}` : ''}</figcaption>
       </figure>`).join('');
   const profile = (fromGoogle && g.mapsUrl) || GOOGLE_PROFILE.profileUrl;
@@ -228,6 +228,7 @@ function reviewsHtml() {
     .rv-summary { font-family: 'Raleway', sans-serif; margin-bottom: 1rem; }
     .rv-stars { color: #D4A93A; letter-spacing: 2px; }
     .rv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+    .rv-grid.rv-compact { grid-template-columns: 1fr; gap: .9rem; }
     .rv-card { background: var(--cream-dark, #F5F0E8); border-left: 3px solid #D4A93A; padding: 1rem 1.2rem; margin: 0; }
     .rv-card blockquote { margin: .5rem 0; font-style: italic; }
     .rv-card figcaption { font-family: 'Raleway', sans-serif; font-size: .85rem; opacity: .8; }
@@ -238,7 +239,7 @@ function reviewsHtml() {
   </style>
   <div class="rv-wrap">
     ${summary}
-    ${cards ? `<div class="rv-grid">${cards}
+    ${cards ? `<div class="rv-grid${compact ? " rv-compact" : ""}">${cards}
     </div>` : ''}
     ${fromGoogle ? '<p class="rv-source">Reviews from Google</p>' : ''}
     <div class="rv-btns">
@@ -345,6 +346,7 @@ fs.writeFileSync(homePath, home);
 
 // Home page: "Latest from the blog" section with the 3 newest posts, placed straight after the hero.
 // It updates automatically whenever a post is added.
+const homeLocal = pages.find(pg => pg.slug === 'accountants-southampton');
 if (posts.length && home.includes('<!-- WHY US -->') && !home.includes('id="latest-posts"')) {
   const latest = posts.slice(0, 3).map(p => `
         <a class="lp-card" href="${p.url}">
@@ -368,14 +370,37 @@ if (posts.length && home.includes('<!-- WHY US -->') && !home.includes('id="late
     .lp-more { font-family: 'Raleway', sans-serif; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-deep); }
     .lp-all { display: inline-block; font-family: 'Raleway', sans-serif; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold-deep); text-decoration: none; }
     .lp-all:hover { color: var(--gold); }
+    .lp-split { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-items: start; }
+    .lp-stack { grid-template-columns: 1fr; gap: 1rem; }
+    .lp-stack .lp-card { padding: 1.1rem 1.4rem; }
+    .lp-stack .lp-card h3 { font-size: 1.2rem; margin-bottom: .4rem; }
+    .lp-stack .lp-card p { margin-bottom: .7rem; }
+    #reviews .rv-wrap { margin: 0; }
+    #reviews .rv-card { background: var(--cream); border: 1px solid rgba(184,146,42,0.3); border-left: 3px solid #D4A93A; }
+    .hr-local { margin-top: 1.2rem; font-family: 'Raleway', sans-serif; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+    .hr-local a { color: var(--gold-deep); text-decoration: none; }
+    .hr-local a:hover { color: var(--gold); }
+    @media (max-width: 860px) { .lp-split { grid-template-columns: 1fr; gap: 2.5rem; } }
   </style>
   <div class="section-inner">
-    <div class="section-label">Insights &amp; Updates</div>
-    <div class="lp-head">
-      <h2 class="section-title">Latest from the Blog</h2>
-      <a class="lp-all" href="/blog/">View all posts &rarr;</a>
-    </div>
-    <div class="lp-grid">${latest}
+    <div class="lp-split">
+      <div class="lp-col">
+        <div class="section-label">Insights &amp; Updates</div>
+        <div class="lp-head">
+          <h2 class="section-title">Latest from the Blog</h2>
+          <a class="lp-all" href="/blog/">View all posts &rarr;</a>
+        </div>
+        <div class="lp-grid lp-stack">${latest}
+        </div>
+      </div>
+      <div class="lp-col" id="reviews">
+        <div class="section-label">Client Reviews</div>
+        <div class="lp-head">
+          <h2 class="section-title">What Our Clients Say</h2>
+        </div>
+        ${reviewsHtml(3, 230, true)}
+        ${homeLocal ? `<p class="hr-local"><a href="${homeLocal.url}">Chartered Accountants in Southampton: how we work &rarr;</a></p>` : ''}
+      </div>
     </div>
   </div>
 </section>
@@ -389,28 +414,6 @@ if (posts.length && home.includes('<!-- WHY US -->') && !home.includes('id="late
 // a "Reviews" link in the menu, and links to the Southampton page.
 {
   const local = pages.find(pg => pg.slug === 'accountants-southampton');
-  const localLink = local ? `<p class="hr-local"><a href="${local.url}">Chartered Accountants in Southampton: how we work &rarr;</a></p>` : '';
-  if (home.includes('<section id="contact">') && !home.includes('id="reviews"')) {
-    const section = `<section id="reviews">
-  <style>
-    #reviews { background: var(--cream); padding: 64px 5vw 56px; border-top: 1px solid rgba(184,146,42,0.25); }
-    #reviews .rv-wrap { margin-top: 1.5rem; }
-    .hr-local { margin-top: 1.5rem; font-family: 'Raleway', sans-serif; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
-    .hr-local a { color: var(--gold-deep); text-decoration: none; }
-    .hr-local a:hover { color: var(--gold); }
-  </style>
-  <div class="section-inner">
-    <div class="section-label">Client Reviews</div>
-    <h2 class="section-title">What Our Clients Say</h2>
-    <div class="gold-rule"></div>
-    ${reviewsHtml()}
-    ${localLink}
-  </div>
-</section>
-
-`;
-    home = home.replace('<section id="contact">', section + '<section id="contact">');
-  }
   home = home.replace('<li><a href="/blog/">Blog</a></li>', '<li><a href="#reviews">Reviews</a></li>\n    <li><a href="/blog/">Blog</a></li>');
   if (local) {
     home = home.replace(/(<footer>[\s\S]*?<div class="footer-rule"><\/div>)/, `$1\n  <p><a href="${local.url}" style="color:var(--gold);">Chartered Accountants in Southampton</a></p>`);
