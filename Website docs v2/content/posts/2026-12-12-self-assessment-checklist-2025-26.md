@@ -72,7 +72,7 @@ Paying late adds **5%** of the unpaid tax at 30 days, 6 months and 12 months, pl
 These are the ones we most often see people leave out:
 
 - **Use of home as an office:** HMRC's flat rate of £10 to £26 a month depending on hours worked, or a share of your actual costs
-- **Business mileage:** 45p a mile for the first 10,000 miles and 25p after that, if you use your own car
+- **Business mileage:** 45p a mile for the first 10,000 miles and 25p after that, if you use your own car. These are the rates for 2025/26: the first-10,000-miles rate rose to 55p from 6 April 2026, and the rate after that rises to 35p from 6 April 2027
 - **Phone and broadband:** the business share
 - **Professional subscriptions, training and insurance** related to your work
 - **Accountancy fees** for your business accounts
