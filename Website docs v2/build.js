@@ -385,8 +385,42 @@ if (posts.length && home.includes('<!-- WHY US -->') && !home.includes('id="late
   fs.writeFileSync(homePath, home);
 }
 
+// Home page: "What our clients say" section with live Google reviews (or the manual list),
+// a "Reviews" link in the menu, and links to the Southampton page.
+{
+  const local = pages.find(pg => pg.slug === 'accountants-southampton');
+  const localLink = local ? `<p class="hr-local"><a href="${local.url}">Chartered Accountants in Southampton: how we work &rarr;</a></p>` : '';
+  if (home.includes('<section id="contact">') && !home.includes('id="reviews"')) {
+    const section = `<section id="reviews">
+  <style>
+    #reviews { background: var(--cream); padding: 64px 5vw 56px; border-top: 1px solid rgba(184,146,42,0.25); }
+    #reviews .rv-wrap { margin-top: 1.5rem; }
+    .hr-local { margin-top: 1.5rem; font-family: 'Raleway', sans-serif; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+    .hr-local a { color: var(--gold-deep); text-decoration: none; }
+    .hr-local a:hover { color: var(--gold); }
+  </style>
+  <div class="section-inner">
+    <div class="section-label">Client Reviews</div>
+    <h2 class="section-title">What Our Clients Say</h2>
+    <div class="gold-rule"></div>
+    ${reviewsHtml()}
+    ${localLink}
+  </div>
+</section>
+
+`;
+    home = home.replace('<section id="contact">', section + '<section id="contact">');
+  }
+  home = home.replace('<li><a href="/blog/">Blog</a></li>', '<li><a href="#reviews">Reviews</a></li>\n    <li><a href="/blog/">Blog</a></li>');
+  if (local) {
+    home = home.replace(/(<footer>[\s\S]*?<div class="footer-rule"><\/div>)/, `$1\n  <p><a href="${local.url}" style="color:var(--gold);">Chartered Accountants in Southampton</a></p>`);
+  }
+  fs.writeFileSync(homePath, home);
+}
+
 // Post pages.
 const postTemplate = stripScripts(fs.readFileSync(path.join(ROOT, 'blog', 'post.html'), 'utf8'))
+  .replace('<li><a href="/blog/" class="active">Blog</a></li>', '<li><a href="/#reviews">Reviews</a></li>\n    <li><a href="/blog/" class="active">Blog</a></li>')
   // Table styles for posts that include tables.
   .replace(
     /<\/style>/i,
@@ -583,7 +617,8 @@ for (const pg of pages) {
 }
 
 // Blog listing page.
-const listTemplate = stripScripts(fs.readFileSync(path.join(ROOT, 'blog', 'index.html'), 'utf8'));
+const listTemplate = stripScripts(fs.readFileSync(path.join(ROOT, 'blog', 'index.html'), 'utf8'))
+  .replace('<li><a href="/blog/" class="active">Blog</a></li>', '<li><a href="/#reviews">Reviews</a></li>\n    <li><a href="/blog/" class="active">Blog</a></li>');
 const cards = posts.length
   ? posts
       .map(
