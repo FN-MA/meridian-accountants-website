@@ -30,6 +30,11 @@ const BUSINESS = {
   logo: '/PHOTO-2026-06-11-18-07-32.jpg',
   areas: ['Southampton', 'Romsey', 'Winchester', 'New Forest', 'Totton'],
 };
+// Google Business Profile links, used by the reviews section on location pages.
+const GOOGLE_PROFILE = {
+  reviewUrl: 'https://g.page/r/CU-GDm4rg3WsEBM/review',
+  profileUrl: 'https://g.page/r/CU-GDm4rg3WsEBM',
+};
 const HOME_DESCRIPTION =
   'ICAEW regulated Chartered Accountants in Southampton offering bookkeeping, accounts, tax and advisory services for individuals and businesses.';
 
@@ -37,7 +42,8 @@ const ROOT = __dirname;
 const OUT = path.join(ROOT, 'dist');
 const POSTS_DIR = path.join(ROOT, 'content', 'posts');
 const SERVICES_DIR = path.join(ROOT, 'content', 'services');
-const SKIP = new Set(['Website docs v2', 'plugins', '.indexnow.json', 'dist', 'node_modules', 'content', 'build.js', 'package.json', 'package-lock.json', 'netlify.toml', '.git']);
+const PAGES_DIR = path.join(ROOT, 'content', 'pages');
+const SKIP = new Set(['Website docs v2', 'plugins', '.indexnow.json', 'dist', 'node_modules', 'content', 'build.js', 'fetch-reviews.js', 'package.json', 'package-lock.json', 'netlify.toml', '.git']);
 
 // ---------- helpers ----------
 
@@ -172,6 +178,76 @@ const services = fs.existsSync(SERVICES_DIR)
       .sort((a, b) => a.order - b.order)
   : [];
 
+// ---------- load location / standalone pages (content/pages/<slug>.md -> /<slug>/) ----------
+
+const pages = fs.existsSync(PAGES_DIR)
+  ? fs.readdirSync(PAGES_DIR)
+      .filter(f => f.endsWith('.md'))
+      .map(file => {
+        const raw = fs.readFileSync(path.join(PAGES_DIR, file), 'utf8');
+        const { data, body } = parseFrontmatter(raw);
+        const slug = file.replace(/\.md$/, '');
+        const html = marked.parse(body);
+        return {
+          slug,
+          url: `/${slug}/`,
+          title: data.title || slug,
+          heading: data.heading || data.title || slug,
+          linkText: data.link || data.heading || slug,
+          description: data.description || stripHtml(html).slice(0, 155),
+          updated: data.updated || '',
+          html,
+        };
+      })
+  : [];
+
+// ---------- reviews (live from Google if set up, otherwise content/reviews.json) ----------
+
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; }
+}
+function reviewsHtml() {
+  const g = readJson(path.join(ROOT, 'content', 'reviews-google.json'));
+  const manual = readJson(path.join(ROOT, 'content', 'reviews.json'));
+  const fromGoogle = g && g.reviews && g.reviews.length;
+  const list = (fromGoogle ? g.reviews : (manual && manual.reviews) || []).slice(0, 6);
+  const stars = n => '&#9733;'.repeat(Math.round(n || 5)) + '&#9734;'.repeat(5 - Math.round(n || 5));
+  const summary = fromGoogle && g.rating
+    ? `<p class="rv-summary"><span class="rv-stars">${stars(g.rating)}</span> <strong>${Number(g.rating).toFixed(1)}</strong> from ${g.count} Google review${g.count === 1 ? '' : 's'}</p>`
+    : '';
+  const cards = list.map(r => `
+      <figure class="rv-card">
+        <div class="rv-stars">${stars(r.rating)}</div>
+        <blockquote>${esc(r.text.length > 420 ? r.text.slice(0, 417).trim() + '…' : r.text)}</blockquote>
+        <figcaption>${esc(r.name)}${r.when ? ` &middot; ${esc(r.when)}` : ''}</figcaption>
+      </figure>`).join('');
+  const profile = (fromGoogle && g.mapsUrl) || GOOGLE_PROFILE.profileUrl;
+  return `
+  <style>
+    .rv-wrap { margin: 1.5rem 0 2rem; }
+    .rv-summary { font-family: 'Raleway', sans-serif; margin-bottom: 1rem; }
+    .rv-stars { color: #D4A93A; letter-spacing: 2px; }
+    .rv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+    .rv-card { background: var(--cream-dark, #F5F0E8); border-left: 3px solid #D4A93A; padding: 1rem 1.2rem; margin: 0; }
+    .rv-card blockquote { margin: .5rem 0; font-style: italic; }
+    .rv-card figcaption { font-family: 'Raleway', sans-serif; font-size: .85rem; opacity: .8; }
+    .rv-btns { margin-top: 1.2rem; display: flex; gap: .8rem; flex-wrap: wrap; }
+    .rv-btn { display: inline-block; padding: .65rem 1.1rem; border: 1px solid #B8922A; color: #8C6E1E; text-decoration: none; font-family: 'Raleway', sans-serif; font-size: .8rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+    .rv-btn.solid { background: #B8922A; color: #fff; }
+    .rv-source { font-family: 'Raleway', sans-serif; font-size: .75rem; opacity: .7; margin-top: .6rem; }
+  </style>
+  <div class="rv-wrap">
+    ${summary}
+    ${cards ? `<div class="rv-grid">${cards}
+    </div>` : ''}
+    ${fromGoogle ? '<p class="rv-source">Reviews from Google</p>' : ''}
+    <div class="rv-btns">
+      <a class="rv-btn" href="${profile}" target="_blank" rel="noopener">Read our reviews on Google</a>
+      <a class="rv-btn solid" href="${GOOGLE_PROFILE.reviewUrl}" target="_blank" rel="noopener">Leave us a review</a>
+    </div>
+  </div>`;
+}
+
 function businessSchema() {
   return {
     '@context': 'https://schema.org',
@@ -250,7 +326,8 @@ for (const s of services) {
   }
 }
 if (services.length && home.includes('<!-- CONTACT -->')) {
-  const links = services.map(s => `<a href="${s.url}">${esc(s.heading)}</a>`).join('<span aria-hidden="true"> &middot; </span>');
+  const links = [...pages.map(pg => [pg.url, pg.linkText]), ...services.map(s => [s.url, s.heading])]
+    .map(([u, t]) => `<a href="${u}">${esc(t)}</a>`).join('<span aria-hidden="true"> &middot; </span>');
   home = home.replace(
     '<!-- CONTACT -->',
     `<style>
@@ -448,6 +525,63 @@ for (const s of services) {
   fs.writeFileSync(path.join(dir, 'index.html'), page);
 }
 
+// Location / standalone pages at /<slug>/ (e.g. /accountants-southampton/).
+for (const pg of pages) {
+  const canonical = `${SITE_URL}${pg.url}`;
+  const faqs = extractFaqs(pg.html);
+  const schema = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: pg.heading,
+      description: pg.description,
+      url: canonical,
+      about: { '@id': `${SITE_URL}/#business` },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+        { '@type': 'ListItem', position: 2, name: pg.heading, item: canonical },
+      ],
+    },
+  ];
+  if (faqs.length) {
+    schema.push({
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: faqs.map(f => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+    });
+  }
+  const head = [
+    `  <meta name="description" content="${esc(pg.description)}" />`,
+    `  <link rel="canonical" href="${canonical}" />`,
+    `  <meta property="og:type" content="website" />`,
+    `  <meta property="og:title" content="${esc(pg.title)}" />`,
+    `  <meta property="og:description" content="${esc(pg.description)}" />`,
+    `  <meta property="og:url" content="${canonical}" />`,
+    `  <meta property="og:image" content="${SITE_URL}${BUSINESS.logo}" />`,
+    `  <meta property="og:site_name" content="${SITE_NAME}" />`,
+    ...schema.map(x => '  ' + jsonLd(x)),
+  ].join('\n');
+  const body = pg.html.replace(/<p>\s*&lt;!-- REVIEWS --&gt;\s*<\/p>|<!-- REVIEWS -->/, reviewsHtml());
+  const article = `
+  <article>
+    <div class="post-date">Southampton &amp; Hampshire</div>
+    <h1 class="post-title">${esc(pg.heading)}</h1>
+    <p class="post-byline">${esc(AUTHOR.name)}, ${esc(AUTHOR.credentials)} &middot; <a href="tel:${BUSINESS.telephone}">${BUSINESS.telephoneDisplay}</a></p>
+    <div class="post-body">${body}</div>
+  </article>`;
+  let page = setHead(postTemplate, head, pg.title);
+  page = page.replace(/<div id="post-content">[\s\S]*?<\/div>/i, article);
+  page = page.replace(/<a class="back-link" href="\/blog\/">[^<]*<\/a>/i, '<a class="back-link" href="/">&larr; Home</a>');
+  page = page.replace(/(<a href="\/blog\/") class="active"/, '$1');
+  const dir = path.join(OUT, pg.slug);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'index.html'), page);
+}
+
 // Blog listing page.
 const listTemplate = stripScripts(fs.readFileSync(path.join(ROOT, 'blog', 'index.html'), 'utf8'));
 const cards = posts.length
@@ -485,6 +619,7 @@ const today = new Date().toISOString().slice(0, 10);
 const urls = [
   { loc: `${SITE_URL}/`, lastmod: today },
   { loc: `${SITE_URL}/blog/`, lastmod: posts[0] ? isoDate(posts[0].updated) : today },
+  ...pages.map(pg => ({ loc: `${SITE_URL}${pg.url}`, lastmod: pg.updated ? isoDate(pg.updated) : '' })),
   ...services.map(s => ({ loc: `${SITE_URL}${s.url}`, lastmod: s.updated ? isoDate(s.updated) : '' })),
   ...posts.map(p => ({ loc: `${SITE_URL}${p.url}`, lastmod: isoDate(p.updated) })),
 ];
@@ -499,7 +634,8 @@ fs.writeFileSync(
   `User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`
 );
 
-console.log(`Built ${posts.length} post(s) and ${services.length} service page(s) into dist/`);
+console.log(`Built ${posts.length} post(s), ${services.length} service page(s) and ${pages.length} page(s) into dist/`);
+pages.forEach(pg => console.log(`  ${pg.url}`));
 services.forEach(s => console.log(`  ${s.url}`));
 posts.forEach(p => console.log(`  ${p.url}`));
 
@@ -518,8 +654,12 @@ const recentServices = services.filter(s => {
   const t = new Date(s.updated).getTime();
   return !isNaN(t) && t >= cutoff;
 });
-const pingUrls = recent.length || recentServices.length
-  ? [`${SITE_URL}/`, `${SITE_URL}/blog/`, ...recent.map(p => `${SITE_URL}${p.url}`), ...recentServices.map(s => `${SITE_URL}${s.url}`)]
+const recentPages = pages.filter(pg => {
+  const t = new Date(pg.updated).getTime();
+  return !isNaN(t) && t >= cutoff;
+});
+const pingUrls = recent.length || recentServices.length || recentPages.length
+  ? [`${SITE_URL}/`, `${SITE_URL}/blog/`, ...recent.map(p => `${SITE_URL}${p.url}`), ...recentServices.map(s => `${SITE_URL}${s.url}`), ...recentPages.map(pg => `${SITE_URL}${pg.url}`)]
   : [];
 fs.writeFileSync(
   path.join(ROOT, '.indexnow.json'),
